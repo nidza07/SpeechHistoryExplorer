@@ -8,11 +8,8 @@
 
 import addonHandler, api, globalPluginHandler, gui, speech, speechViewer, tones, versionInfo, weakref, wx
 from collections import deque
-try:
-	from eventHandler import FocusLossCancellableSpeechCommand
-except ImportError:
-	# For older versions where this class does not exist
-	pass
+from eventHandler import FocusLossCancellableSpeechCommand
+from speech.commands import BaseCallbackCommand
 from gui import guiHelper, nvdaControls
 from gui.dpiScalingHelper import DpiScalingHelperMixin, DpiScalingHelperMixinWithoutInit
 from queueHandler import eventQueue, queueFunction
@@ -36,9 +33,14 @@ AF = registerConfig(AppConfig)
 
 # a static class for ease of beeping tones. This may be used to change beeps to wave sounds.
 class beep:
-	center, left, right = (100, 100), (100, 0), (0, 100)
-	def beep(direction=(100,100), freq=220, length=100):
-		tones.beep(freq, length, *direction)
+	def left(freq=220, duration=100):
+		tones.beep(freq, duration, 100, 0)
+
+	def right(freq=220, duration=100):
+		tones.beep(freq, duration, 0, 100)
+
+	def center(freq=1500, duration=120):
+		tones.beep(freq, duration)
 
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
@@ -72,7 +74,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if AF.trimWhitespaceFromEnd:
 			text = text.rstrip()
 		if api.copyToClip(text) and AF.beepWhenPerformingActions:
-			beep.beep(beep.center, 1500, 120)
+			beep.center()
 
 	@script(
 		# Translators: Documentation string for previous speech history Explorer item script
@@ -84,9 +86,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.history_pos > len(self._history) - 1:
 			if AF.beepWhenPerformingActions:
 				if AF.beepPanning:
-					beep.beep(beep.left)
+					beep.left()
 				else:
-					beep.beep()
+					beep.center(220, 100)
 			self.history_pos -= 1
 		self.oldSpeak(self._history[self.history_pos])
 
@@ -100,9 +102,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.history_pos < 0:
 			if AF.beepWhenPerformingActions:
 				if AF.beepPanning:
-					beep.beep(beep.right)
+					beep.right()
 				else:
-					beep.beep()
+					beep.center(220, 100)
 			self.history_pos += 1
 		self.oldSpeak(self._history[self.history_pos])
 
@@ -127,10 +129,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		gui.settingsDialogs.NVDASettingsDialog.categoryClasses.remove(speechHistoryExplorerSettingsPanel)
 
 	def append_to_history(self, seq):
-		try:
-			seq = [command for command in seq if not isinstance(command, FocusLossCancellableSpeechCommand)]
-		except NameError:  # if FocusLossCancellableSpeechCommand does not exist
-			pass
+		seq = [command for command in seq if not isinstance(command, (FocusLossCancellableSpeechCommand, BaseCallbackCommand))]
 		self._history.appendleft(seq)
 		self.history_pos = 0
 
@@ -148,7 +147,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.history_pos = 0
 
 
-class speechHistoryExplorerSettingsPanel(gui.settingsDialogs.SettingsPanel):
+class speechHistoryExplorerSettingsPanel(gui.SettingsPanel):
 	# Translators: the label/title for the Speech History Explorer settings panel.
 	title = _('Speech History Explorer')
 
@@ -181,6 +180,7 @@ class speechHistoryExplorerSettingsPanel(gui.settingsDialogs.SettingsPanel):
 
 class HistoryDialog(
 		DpiScalingHelperMixinWithoutInit,
+		gui.contextHelp.ContextHelpMixin,
 		wx.Dialog  # wxPython does not seem to call base class initializer, put last in MRO
 ):
 	@classmethod
@@ -362,7 +362,7 @@ class HistoryDialog(
 		t = self.currentTextElement.GetValue()
 		if t:
 			if api.copyToClip(t):
-				tones.beep(duration=120)
+				tones.beep(1500, 120)
 
 	def onCopyAll(self, evt):
 		t = self.itemsToString(range(0, len(self.searchHistory)))
